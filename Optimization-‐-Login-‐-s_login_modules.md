@@ -1,5 +1,5 @@
-# SQL Server Stored Procedure Optimization Report
-## `schooldna60.dbo.s_login_modules`
+
+## Procedure: `schooldna60.dbo.s_login_modules`
 
 ---
 
