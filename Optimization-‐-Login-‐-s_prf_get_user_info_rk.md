@@ -2,8 +2,6 @@
 ## Procedure: `schooldna60.dbo.s_prf_get_user_info_rk`
 
 
----
-
 ### 1. Executive Summary
 
 This document provides a comprehensive performance optimization for the stored procedure `schooldna60.dbo.s_prf_get_user_info_rk`. The original procedure uses XML parsing, multiple `EXISTS` checks, and several sequential queries that cause excessive I/O and CPU usage. The optimized version eliminates these bottlenecks while maintaining identical business logic and output.
@@ -708,3 +706,9 @@ Before deployment, verify these objects exist and have proper structure:
 | Release Manager | | | |
 
 ---
+
+**End of Optimization Report**
+
+*This document should be saved in the repository under `/docs/optimization/` for future reference.*
+
+**File Location:** `docs/optimization/SQL_Server_Stored_Procedure_Optimization_s_prf_get_user_info_rk.md`
