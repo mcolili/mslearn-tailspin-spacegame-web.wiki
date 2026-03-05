@@ -56,7 +56,7 @@ This document provides a comprehensive performance optimization for the stored p
 	Example:
 	exec s_prf_get_user_info_rk N'<?xml version="1.0" encoding="utf-16" ?> 
 	<root>
-		<userinfo user_id="3FBCA4D7-9F8F-499A-845A-D201A134F2F3" sch_id="73582F02-D576-4391-AF46-5F96A695FD36"/>
+		<userinfo user_id="{B9EC508D-1ABD-4297-A67C-0E627C759250}" sch_id="{B3851C6F-B28D-464A-920E-BA0098FBFD47}"/>
 	</root>'
 */
 
@@ -423,8 +423,7 @@ WITH (ONLINE = ON, FILLFACTOR = 90);
    -- Test with sample XML
    EXEC s_prf_get_user_info_rk N'<?xml version="1.0" encoding="utf-16" ?> 
    <root>
-       <userinfo user_id="3FBCA4D7-9F8F-499A-845A-D201A134F2F3" 
-                 sch_id="73582F02-D576-4391-AF46-5F96A695FD36"/>
+       <userinfo user_id="{B9EC508D-1ABD-4297-A67C-0E627C759250}" sch_id="{B3851C6F-B28D-464A-920E-BA0098FBFD47}"/>
    </root>'
    ```
 
@@ -694,21 +693,3 @@ Before deployment, verify these objects exist and have proper structure:
 | Table | mshare_ggroup_member | Verify member, group_id columns exist |
 
 ---
-
-### 12. Sign-Off
-
-| Role | Name | Signature | Date |
-|------|------|-----------|------|
-| DB Engineer | [Your Name] | | |
-| QA Lead | | | |
-| Dev Lead | | | |
-| DBA | | | |
-| Release Manager | | | |
-
----
-
-**End of Optimization Report**
-
-*This document should be saved in the repository under `/docs/optimization/` for future reference.*
-
-**File Location:** `docs/optimization/SQL_Server_Stored_Procedure_Optimization_s_prf_get_user_info_rk.md`
