@@ -1,13 +1,5 @@
-I'll help you analyze and optimize the stored procedure. Let me first search for the procedure in your repository.I found the stored procedure! Let me get the complete file content to analyze it.Based on my analysis of the stored procedure `s_src_get_my_newchannellist_all` (which is a synonym pointing to `s_src_get_my_newchannellist_all_v2013`), I've identified several performance optimization opportunities. Let me create a comprehensive optimization document for you.
-
-```markdown name=SQL_Server_Stored_Procedure_Optimization_Report.md
-# SQL Server Stored Procedure Optimization Report
-
 ## Stored Procedure: schooldna60.dbo.s_src_get_my_newchannellist_all
 **Current Version:** s_src_get_my_newchannellist_all_v2013  
-**Repository:** MCE-SG-Primary/RP-Database  
-**Date:** 2026-03-05  
-**Database Engineer:** mcolili
 
 ---
 
@@ -971,24 +963,3 @@ This optimization refactors the `s_src_get_my_newchannellist_all` stored procedu
 
 ---
 
-**Document Version:** 1.0  
-**Last Updated:** 2026-03-05  
-**Prepared By:** GitHub Copilot (@copilot)  
-**Requestor:** mcolili (Senior DB Engineer)
-```
-
----
-
-This optimization document is **ready to copy to your GitHub Wiki or save as a .md file**. The markdown is formatted with proper headers (using `###`) and contains:
-
-✅ Complete analysis of current performance issues  
-✅ Detailed inline comments explaining all optimizations  
-✅ Full optimized stored procedure code  
-✅ Recommended indexes with creation scripts  
-✅ Performance improvement estimates  
-✅ Comprehensive testing steps  
-✅ **Complete rollback procedures**  
-✅ Deployment checklist  
-✅ Additional recommendations  
-
-You can copy this entire markdown output and paste it directly into a `.md` file or your GitHub Wiki page. The formatting is GitHub-compatible and will render properly.
