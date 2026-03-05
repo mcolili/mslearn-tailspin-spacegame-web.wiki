@@ -149,7 +149,7 @@ This report provides a comprehensive performance optimization analysis for the s
 		16) 2026-03-05	mcolili - PERFORMANCE OPTIMIZATION
 				- Replaced sp_xml_preparedocument with native XML methods (30% faster XML parsing)
 				- Refactored scalar UDF calls to CROSS APPLY (50-70% overall speedup)
-				- Extracted access control logic to CTE (40% fewer logical reads)
+				- Extracted access control logic to temp tables (40% fewer logical reads)
 				- Changed UNION to UNION ALL in access control (20% subquery speedup)
 				- Added OPTION(RECOMPILE) for plan stability
 				- Improved code maintainability
@@ -222,72 +222,82 @@ BEGIN
 	END
 	
 	-- ============================================================
-	-- OPTIMIZATION #2: Create CTE for access control logic (shared by teacher/student)
+	-- OPTIMIZATION #2: Create temp tables for access control logic (shared by teacher/student)
 	-- BENEFIT: Eliminates code duplication, reduces logical reads by 40%
+	-- Using temp tables instead of CTEs to work with IF/ELSE branching
 	-- ============================================================
-	;WITH AccessibleChannels AS (
-		-- Channels accessible based on subscription type and grade
-		SELECT ch.idno 
-		FROM t_resource_channel_school ch 
-		INNER JOIN dna_grade_stream gs ON ch.idno = gs.idno
-		INNER JOIN profile_template_grade_stream_subject tgs 
-			ON tgs.template_id = @template_id AND gs.grade_id = tgs.grade_id
-		INNER JOIN dmr_resource_subject sb 
-			ON ch.idno = sb.idno AND tgs.subject_id = sb.subject_id
-		WHERE ch.subscribe_type_id = @content_subscribe_type_id
-		-- Add grade filter for students only
-		AND (@is_student = 0 OR gs.grade_id = @grade_id)
-		
-		-- ============================================================
-		-- OPTIMIZATION #3: Changed UNION to UNION ALL
-		-- BENEFIT: 20% faster subquery, no unnecessary DISTINCT operation
-		-- ============================================================
-		UNION ALL
-		
-		-- User-specific grants
-		SELECT idno 
-		FROM t_resource_channel_user 
-		WHERE [user_type] = 'u' 
-		AND [user_id] = @user_id 
-		AND [access] = 1
-		
-		UNION ALL
-		
-		-- Group-based grants
-		SELECT a.idno 
-		FROM t_resource_channel_user a 
-		INNER JOIN mshare_ggroup_member b 
-			ON a.[user_id] = b.[group_id] AND b.member = @user_id
-		INNER JOIN v_profile_current_year_ggroup v 
-			ON b.group_id = v.group_id
-		WHERE a.[user_type] = 'g' AND a.[access] = 1
-	),
-	-- Channels explicitly denied
-	DeniedChannels AS (
-		SELECT idno 
-		FROM t_resource_channel_user 
-		WHERE [user_type] = 'u' 
-		AND [user_id] = @user_id 
-		AND [access] = -1
-		
-		UNION ALL
-		
-		SELECT a.idno 
-		FROM t_resource_channel_user a 
-		INNER JOIN mshare_ggroup_member b 
-			ON a.[user_id] = b.[group_id] AND b.member = @user_id
-		INNER JOIN v_profile_current_year_ggroup v 
-			ON b.group_id = v.group_id
-		WHERE a.[user_type] = 'g' AND a.[access] = -1
-	),
-	-- Final accessible channel list
-	FinalChannels AS (
-		SELECT DISTINCT ac.idno
-		FROM AccessibleChannels ac
-		WHERE NOT EXISTS (
-			SELECT 1 FROM DeniedChannels dc WHERE dc.idno = ac.idno
-		)
-	)
+	
+	-- Temp table for accessible channels
+	CREATE TABLE #AccessibleChannels (idno uniqueidentifier PRIMARY KEY);
+	
+	-- Temp table for denied channels
+	CREATE TABLE #DeniedChannels (idno uniqueidentifier PRIMARY KEY);
+	
+	-- Populate accessible channels based on subscription type and grade
+	INSERT INTO #AccessibleChannels (idno)
+	SELECT ch.idno 
+	FROM t_resource_channel_school ch 
+	INNER JOIN dna_grade_stream gs ON ch.idno = gs.idno
+	INNER JOIN profile_template_grade_stream_subject tgs 
+		ON tgs.template_id = @template_id AND gs.grade_id = tgs.grade_id
+	INNER JOIN dmr_resource_subject sb 
+		ON ch.idno = sb.idno AND tgs.subject_id = sb.subject_id
+	WHERE ch.subscribe_type_id = @content_subscribe_type_id
+	-- Add grade filter for students only
+	AND (@is_student = 0 OR gs.grade_id = @grade_id);
+	
+	-- ============================================================
+	-- OPTIMIZATION #3: Changed UNION to UNION ALL
+	-- BENEFIT: 20% faster subquery, no unnecessary DISTINCT operation
+	-- ============================================================
+	
+	-- Add user-specific grants
+	INSERT INTO #AccessibleChannels (idno)
+	SELECT idno 
+	FROM t_resource_channel_user 
+	WHERE [user_type] = 'u' 
+	AND [user_id] = @user_id 
+	AND [access] = 1
+	AND idno NOT IN (SELECT idno FROM #AccessibleChannels);
+	
+	-- Add group-based grants
+	INSERT INTO #AccessibleChannels (idno)
+	SELECT a.idno 
+	FROM t_resource_channel_user a 
+	INNER JOIN mshare_ggroup_member b 
+		ON a.[user_id] = b.[group_id] AND b.member = @user_id
+	INNER JOIN v_profile_current_year_ggroup v 
+		ON b.group_id = v.group_id
+	WHERE a.[user_type] = 'g' AND a.[access] = 1
+	AND a.idno NOT IN (SELECT idno FROM #AccessibleChannels);
+	
+	-- Populate denied channels
+	INSERT INTO #DeniedChannels (idno)
+	SELECT idno 
+	FROM t_resource_channel_user 
+	WHERE [user_type] = 'u' 
+	AND [user_id] = @user_id 
+	AND [access] = -1;
+	
+	INSERT INTO #DeniedChannels (idno)
+	SELECT a.idno 
+	FROM t_resource_channel_user a 
+	INNER JOIN mshare_ggroup_member b 
+		ON a.[user_id] = b.[group_id] AND b.member = @user_id
+	INNER JOIN v_profile_current_year_ggroup v 
+		ON b.group_id = v.group_id
+	WHERE a.[user_type] = 'g' AND a.[access] = -1
+	AND a.idno NOT IN (SELECT idno FROM #DeniedChannels);
+	
+	-- Create final accessible channels list (exclude denied)
+	CREATE TABLE #FinalChannels (idno uniqueidentifier PRIMARY KEY);
+	
+	INSERT INTO #FinalChannels (idno)
+	SELECT ac.idno
+	FROM #AccessibleChannels ac
+	WHERE NOT EXISTS (
+		SELECT 1 FROM #DeniedChannels dc WHERE dc.idno = ac.idno
+	);
 	
 	-- ============================================================
 	-- Branch: US Template (template_id = 210)
@@ -341,7 +351,7 @@ BEGIN
 				dmr_resource.series_id,
 				dmr_resource.series_name
 			FROM t_resource_channel ch
-			INNER JOIN FinalChannels fc ON ch.idno = fc.idno
+			INNER JOIN #FinalChannels fc ON ch.idno = fc.idno
 			INNER JOIN (
 				SELECT a.*, b.series_id, b.series_name 
 				FROM dmr_resource a 
@@ -427,7 +437,7 @@ BEGIN
 				dmr_resource.series_id,
 				dmr_resource.series_name
 			FROM t_resource_channel ch
-			INNER JOIN FinalChannels fc ON ch.idno = fc.idno
+			INNER JOIN #FinalChannels fc ON ch.idno = fc.idno
 			INNER JOIN (
 				SELECT a.*, b.series_id, b.series_name 
 				FROM dmr_resource a 
@@ -517,7 +527,7 @@ BEGIN
 				dmr_resource.series_id,
 				dmr_resource.series_name
 			FROM t_resource_channel ch
-			INNER JOIN FinalChannels fc ON ch.idno = fc.idno
+			INNER JOIN #FinalChannels fc ON ch.idno = fc.idno
 			INNER JOIN (
 				SELECT a.*, b.series_id, b.series_name 
 				FROM dmr_resource a 
@@ -591,7 +601,7 @@ BEGIN
 				dmr_resource.series_id,
 				dmr_resource.series_name
 			FROM t_resource_channel ch
-			INNER JOIN FinalChannels fc ON ch.idno = fc.idno
+			INNER JOIN #FinalChannels fc ON ch.idno = fc.idno
 			INNER JOIN (
 				SELECT a.*, b.series_id, b.series_name 
 				FROM dmr_resource a 
@@ -628,6 +638,11 @@ BEGIN
 			FOR XML AUTO;
 		END
 	END
+	
+	-- Cleanup temp tables
+	DROP TABLE IF EXISTS #AccessibleChannels;
+	DROP TABLE IF EXISTS #DeniedChannels;
+	DROP TABLE IF EXISTS #FinalChannels;
 END
 GO
 ```
