@@ -405,7 +405,28 @@ FROM @SourceData;
 Below is the fully optimized version with inline comments explaining each change:
 
 ```sql
+	USE [schooldna60];
+	GO
+	/* Refer to below for detail
+		https://github.com/mcolili/mslearn-tailspin-spacegame-web/wiki/CORRECTED:--s_cms_get_search_preference
+	*/
+	-- ============================================================
+	-- CRITICAL: Drop existing procedure first
+	-- ============================================================
+	DROP PROCEDURE IF EXISTS [dbo].[s_cms_get_search_preference];
+	GO
+
+	-- ============================================================
+	-- REQUIRED SET OPTIONS FOR XML METHODS
+	-- These MUST be set before CREATE PROCEDURE
+	-- ============================================================
+	SET ANSI_NULLS ON;
+	GO
+
+	SET QUOTED_IDENTIFIER ON;
+	GO
 /*
+
 	Get cms/lms search_preference - OPTIMIZED VERSION
 	
 	History:
