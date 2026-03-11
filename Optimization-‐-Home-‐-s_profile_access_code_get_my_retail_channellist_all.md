@@ -838,40 +838,47 @@ BEGIN
     -- OLD: dbo.f_elk_get_resource_grades(idno) called PER ROW (10-20ms each)
     -- NEW: Pre-aggregate all grades once (70-90% CPU reduction)
     -- NOTE: Adjust concatenation method based on SQL Server version
+    -- CTE 3: OPTIMIZATION: Replace scalar UDF with pre-aggregated grades
+    -- CORRECTED TABLE: dna_grade_stream (not dmr_resource_grade)
+    -- OLD: dbo.f_elk_get_resource_grades(idno) called PER ROW (10-20ms each)
+    -- NEW: Pre-aggregate all grades once (70-90% CPU reduction)
     ResourceGrades AS (
         SELECT 
             idno,
             -- SQL Server 2017+: Use STRING_AGG (most efficient)
-            -- STRING_AGG(CAST(grade_id AS NVARCHAR(10)), ',') WITHIN GROUP (ORDER BY grade_id) AS grade_ids
-            
+             STRING_AGG(CAST(grade_id AS NVARCHAR(10)), ';') WITHIN GROUP (ORDER BY grade_id) AS grade_ids
+        
             -- SQL Server 2005-2016: Use FOR XML PATH
-            STUFF((
-                SELECT ',' + CAST(grade_id AS NVARCHAR(10))
-                FROM dmr_resource_grade g2 WITH (NOLOCK)
-                WHERE g2.idno = g.idno
-                ORDER BY grade_id
-                FOR XML PATH(''), TYPE
-            ).value('.', 'NVARCHAR(MAX)'), 1, 1, '') AS grade_ids
-        FROM dmr_resource_grade g WITH (NOLOCK)
+            -- NOTE: Original UDF uses ';' as separator (not ',')
+            --STUFF((
+            --    SELECT ';' + CAST(grade_id AS NVARCHAR(10))
+            --    FROM dna_grade_stream g2 WITH (NOLOCK)
+            --    WHERE g2.idno = g.idno
+            --    ORDER BY grade_id
+            --    FOR XML PATH(''), TYPE
+            --).value('.', 'NVARCHAR(MAX)'), 1, 1, '') AS grade_ids
+        FROM dna_grade_stream g WITH (NOLOCK)
         GROUP BY g.idno
     ),
     -- CTE 4: OPTIMIZATION: Replace scalar UDF with pre-aggregated curriculums
+    -- TABLE: dmr_resource_curriculum (this table exists)
     -- OLD: dbo.f_elk_get_resource_curriculums(idno) called PER ROW
     -- NEW: Pre-aggregate all curriculums once (70-90% CPU reduction)
     ResourceCurriculums AS (
         SELECT 
             idno,
             -- SQL Server 2017+: Use STRING_AGG
-            -- STRING_AGG(CAST(curriculum_id AS NVARCHAR(10)), ',') WITHIN GROUP (ORDER BY curriculum_id) AS curriculum_ids
-            
+             STRING_AGG(CAST(curriculum_id AS NVARCHAR(10)), ';') WITHIN GROUP (ORDER BY curriculum_id) AS curriculum_ids
+        
             -- SQL Server 2005-2016: Use FOR XML PATH
-            STUFF((
-                SELECT ',' + CAST(curriculum_id AS NVARCHAR(10))
-                FROM dmr_resource_curriculum c2 WITH (NOLOCK)
-                WHERE c2.idno = c.idno
-                ORDER BY curriculum_id
-                FOR XML PATH(''), TYPE
-            ).value('.', 'NVARCHAR(MAX)'), 1, 1, '') AS curriculum_ids
+            -- NOTE: Original UDF uses ';' as separator and returns NULL if empty
+            --STUFF((
+            --    SELECT ';' + CAST(curriculum_id AS NVARCHAR(10))
+            --    FROM dmr_resource_curriculum c2 WITH (NOLOCK)
+            --    WHERE c2.idno = c.idno
+            --    ORDER BY curriculum_id
+            --    FOR XML PATH(''), TYPE
+            --).value('.', 'NVARCHAR(MAX)'), 1, 1, '') AS curriculum_ids
         FROM dmr_resource_curriculum c WITH (NOLOCK)
         GROUP BY c.idno
     )
@@ -1152,20 +1159,29 @@ END
 ELSE PRINT 'ℹ IX_profile_comm_series_series_id already exists';
 GO
 
--- Index 11: dmr_resource_grade - for aggregation (replaces UDF)
+-- Index 11: dna_grade_stream - for aggregation (replaces UDF)
+-- CORRECTED TABLE NAME
 IF NOT EXISTS (SELECT 1 FROM sys.indexes 
-               WHERE name = 'IX_dmr_resource_grade_idno_grade' 
-               AND object_id = OBJECT_ID('dmr_resource_grade'))
+               WHERE name = 'IX_dna_grade_stream_idno_grade' 
+               AND object_id = OBJECT_ID('dna_grade_stream'))
 BEGIN
-    CREATE NONCLUSTERED INDEX IX_dmr_resource_grade_idno_grade
-    ON dmr_resource_grade(idno, grade_id)
+    CREATE NONCLUSTERED INDEX IX_dna_grade_stream_idno_grade
+    ON dna_grade_stream(idno, grade_id)
     WITH (ONLINE = ON, FILLFACTOR = 90);
-    PRINT '✓ Created IX_dmr_resource_grade_idno_grade';
+    
+    PRINT '✓ Created IX_dna_grade_stream_idno_grade';
 END
-ELSE PRINT 'ℹ IX_dmr_resource_grade_idno_grade already exists';
+ELSE
+BEGIN
+    PRINT 'ℹ IX_dna_grade_stream_idno_grade already exists';
+END
 GO
 
+-- Note: dna_grade_stream already has index IX_dna_grade_stream_1 on (idno)
+-- But our composite index (idno, grade_id) will be more efficient for our aggregation
+
 -- Index 12: dmr_resource_curriculum - for aggregation (replaces UDF)
+-- TABLE NAME CORRECT
 IF NOT EXISTS (SELECT 1 FROM sys.indexes 
                WHERE name = 'IX_dmr_resource_curriculum_idno_curr' 
                AND object_id = OBJECT_ID('dmr_resource_curriculum'))
@@ -1173,9 +1189,13 @@ BEGIN
     CREATE NONCLUSTERED INDEX IX_dmr_resource_curriculum_idno_curr
     ON dmr_resource_curriculum(idno, curriculum_id)
     WITH (ONLINE = ON, FILLFACTOR = 90);
+    
     PRINT '✓ Created IX_dmr_resource_curriculum_idno_curr';
 END
-ELSE PRINT 'ℹ IX_dmr_resource_curriculum_idno_curr already exists';
+ELSE
+BEGIN
+    PRINT 'ℹ IX_dmr_resource_curriculum_idno_curr already exists';
+END
 GO
 
 PRINT '';
