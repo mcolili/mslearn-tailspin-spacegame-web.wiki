@@ -1,196 +1,106 @@
-## Purpose
-
-Accepts JSON input (not XML), parses the input for user and location information, and outputs a JSON object describing accessible modules for a user, grouped by master module.
-
----
-
-## **1. Example Input (JSON)**
-
-```json
-{
-  "modules": {
-    "user_id": "B9EC508D-1ABD-4297-A67C-0E627C759250",
-    "master_module": "",
-    "location": "school"
-  }
-}
-```
-- **Note**: Do NOT use property names starting with `@` in your JSON input.  
-- The top-level property is `modules`, containing the expected input data.
+## Overview
+The `[dbo].[s_login_modules_Json]` stored procedure retrieves a structured list of accessible modules for a given user in a school system, based on user ID and related role/permission mappings. It processes a JSON input and returns a structured JSON output listing master modules and their child modules available to the user.
 
 ---
 
-## **2. Output Format (JSON)**
+## 1. Input Format 
+Here’s an **example of valid input**:
+1. The input is a **JSON string** passed as the parameter `@inJson`.
+2. Example:
+   ```json
+   {
+     "modules": {
+       "user_id": "B9EC508D-1ABD-4297-A67C-0E627C759250",
+       "master_module": "",
+       "location": "school"
+     }
+   }
+   ```
+3. **Parameter Explanation:**
+   - `"user_id"`: (string, GUID) The unique identifier of the user whose module access list must be retrieved.
+   - `"master_module"`: (string, optional) Reserved for future filtering on master modules, currently unused in logic.
+   - `"location"`: (string, optional) Context, e.g., `"school"`, not used directly in logic.
 
-The output is a single JSON object with the following shape (master modules at the top, each with a list of contained modules):
+---
 
+## 2. Logic Steps
+
+1. **Parse Input JSON**: Extract `user_id`, `master_module`, and `location` from the input JSON string using `JSON_VALUE`.
+2. **User/School Resolution**: Retrieve the associated `sch_id` (school ID) for the provided `user_id` from table `mshare_user`.
+3. **Accessible Modules Calculation**:
+   - Using CTEs, calculate modules accessible to the user via:
+     - User’s roles (`dmr_user_role`, `dmr_role_module`, filtered by school’s subscription type).
+     - School-linked login modules (`t_login_modules`).
+   - Exclude modules explicitly blocked (flag = -1).
+4. **Final Modules Set**: Subtracts blocked modules from the total accessible list, ensuring only available modules are included.
+5. **Output Preparation**:
+   - Join resulting module IDs with `view_module_master` to obtain module details.
+   - Groups modules by `master_name` and `master_caption`.
+   - Each group contains a list of modules as JSON arrays.
+6. **Highlight**:
+   - All joins use `WITH (NOLOCK)` hints for performance, but be aware of possible dirty reads.
+   - The structure ensures only modules not blocked for the user are returned.
+
+---
+
+## 3. Output Format 
+
+It returns a **JSON object** having the following structure under root element `masters`:
+- Each item in `masters` represents a master module.
+- **Properties:**
+  - `name`: The name of the master module.
+  - `caption`: Human-readable caption/title of the master module.
+  - `modules`: An array of module objects, each with:
+    - `id`: The module’s unique identifier.
+    - `path`: The URL/path used to launch the module.
+    - `page`: The page associated with the module.
+
+Here’s an **example of possible output**:
 ```json
 {
   "masters": [
     {
-      "name": "Master Module Name",
-      "caption": "Master Module Caption",
+      "name": "Academic",
+      "caption": "Academic Management",
       "modules": [
-        {
-          "id": "module-guid-1",
-          "path": "/module/path/1",
-          "page": "HomePage1"
-        },
-        {
-          "id": "module-guid-2",
-          "path": "/module/path/2",
-          "page": "HomePage2"
-        }
+        { "id": "1A23-AAA", "path": "/academic/attendance", "page": "Attendance.aspx" },
+        { "id": "1A23-AAB", "path": "/academic/grading",   "page": "Grading.aspx" }
       ]
     },
-    // ... more masters
+    {
+      "name": "Admin",
+      "caption": "Administration",
+      "modules": [
+        { "id": "2B34-BBB", "path": "/admin/fees",        "page": "Fees.aspx" }
+      ]
+    }
   ]
 }
 ```
 
-**Important**:
-- The output is a single properly structured JSON object (`{ "masters": [...] }`), not a double-encoded or escaped string.
-- Nested arrays and objects are native JSON.
-- Only fields shown above are present in output; no raw XML or intermediate data.
+---
+
+## 4. Key Points
+
+1. **Input/Output Strictness**:  
+   - Input must be valid JSON. No XML or other formats accepted.
+   - Output is always a JSON string (not native table, not XML).
+2. **Input Properties**:  
+   - `user_id` is mandatory; `master_module` and `location` are currently for possible future extension.
+3. **Data Consistency**:
+   - Use of `NOLOCK` yields possible dirty reads; ensure eventual consistency.
+4. **Roles & Blocking**:
+   - Excludes modules explicitly blocked for the user, even if role grants would allow them.
+5. **Usage**:
+   - Ideal for API endpoints needing a master module-to-child module access structure as JSON.
 
 ---
 
-## **3. Stored Procedure Implementation (JSON-based)**
+## 5. Technical Summary
 
-```sql name=s_login_modules_Json.sql
-CREATE OR ALTER PROCEDURE [dbo].[s_login_modules_Json]
-    @inJson NVARCHAR(MAX)     -- Accepts JSON input, NOT XML
-AS
-/*
-    Example call:
-    exec dbo.s_login_modules_Json @inJson = N'{
-      "modules": {
-        "user_id": "B9EC508D-1ABD-4297-A67C-0E627C759250",
-        "master_module": "",
-        "location": "school"
-      }
-    }'
-*/
-BEGIN
-    SET NOCOUNT ON;
-
-    DECLARE 
-        @UserID UNIQUEIDENTIFIER,
-        @Master NVARCHAR(300),
-        @Location NVARCHAR(300),
-        @sch_id UNIQUEIDENTIFIER;
-
-    -- Parse JSON input (no @ in property names)
-    SELECT
-        @UserID = JSON_VALUE(@inJson, '$.modules.user_id'),
-        @Master = JSON_VALUE(@inJson, '$.modules.master_module'),
-        @Location = JSON_VALUE(@inJson, '$.modules.location');
-
-    -- Get associated sch_id
-    SELECT @sch_id = sch_id
-    FROM mshare_user WITH (NOLOCK)
-    WHERE [user_id] = @UserID;
-
-    -- CTEs from original logic
-    WITH AccessibleModules AS (
-        SELECT DISTINCT 
-            b.module_id, 
-            r.role_id
-        FROM mshare_user u WITH (NOLOCK)
-        INNER JOIN mshare_school s WITH (NOLOCK)
-            ON u.sch_id = s.sch_id
-        INNER JOIN dmr_user_role r WITH (NOLOCK)
-            ON u.[user_id] = r.[user_id]
-        INNER JOIN dmr_role_module b WITH (NOLOCK)
-            ON r.role_id = b.role_id 
-            AND b.school_subscribe_type_id = s.subscribe_type_id
-        WHERE u.[user_id] = @UserID
-
-        UNION
-
-        SELECT 
-            a.module_id, 
-            b.role_id
-        FROM t_login_modules a WITH (NOLOCK)
-        INNER JOIN dmr_user_role b WITH (NOLOCK)
-            ON a.role_id = b.role_id
-            AND b.[user_id] = @UserID
-        WHERE a.sch_id = @sch_id 
-            AND a.flag IS NULL
-    ),
-    BlockedModules AS (
-        SELECT DISTINCT 
-            a.role_id,
-            a.module_id
-        FROM t_login_modules a WITH (NOLOCK)
-        INNER JOIN dmr_user_role b WITH (NOLOCK)
-            ON a.role_id = b.role_id
-            AND b.[user_id] = @UserID
-        WHERE a.sch_id = @sch_id 
-            AND a.flag = -1
-    ),
-    FinalModules AS (
-        SELECT DISTINCT module_id
-        FROM AccessibleModules am
-        WHERE NOT EXISTS (
-            SELECT 1 
-            FROM BlockedModules bm 
-            WHERE bm.module_id = am.module_id 
-                AND bm.role_id = am.role_id
-        )
-    ),
-    ModuleList AS (
-        SELECT 
-            b.master_name,
-            b.master_caption,
-            b.module_id,
-            b.module_path,
-            b.module_page
-        FROM FinalModules a
-        INNER JOIN view_module_master b WITH (NOLOCK)
-            ON a.module_id = b.module_id
-    )
-    -- Final output, nested using FOR JSON (NOT stringified!)
-    SELECT 
-        [master_name]      AS [name],
-        [master_caption]   AS [caption],
-        (
-            SELECT 
-                [module_id]   AS [id], 
-                [module_path] AS [path], 
-                [module_page] AS [page]
-            FROM ModuleList m2
-            WHERE m2.master_name = m1.master_name
-            FOR JSON PATH
-        ) AS modules
-    FROM ModuleList m1
-    GROUP BY [master_name], [master_caption]
-    FOR JSON PATH, ROOT('masters');
-END
-```
-
----
-
-## **4. Notes on Conversion and Usage**
-
-- **Input**: Accepts a single `@inJson` parameter. Do not submit XML or use `@`-prefixed keys.
-- **Parameter Extraction**: Uses `JSON_VALUE` to extract fields, replacing all former XML-extraction code.
-- **Business Logic**: The rest of the logic—tables, queries, security—is unchanged.
-- **Output**: Always a native, single JSON object, ideal for direct consumption by front-end services or client apps.
-
----
-
-## **5. Example Execution**
-
-```sql
-EXEC dbo.s_login_modules_Json @inJson = N'{
-  "modules": {
-    "user_id": "B9EC508D-1ABD-4297-A67C-0E627C759250",
-    "master_module": "",
-    "location": "school"
-  }
-}'
-```
-Returns a result set with one row and one column containing the JSON object as described in Output Format.
-
----
+- Language: T-SQL (SQL Server)
+- Input: JSON (single `NVARCHAR(MAX)` parameter)
+- Processing: CTE queries, role-based and explicit module access, blocking logic
+- Output: Nested JSON object (using `FOR JSON PATH`) modeling master modules and children as required by modern web APIs.
+- Dependencies: `mshare_user`, `mshare_school`, `dmr_user_role`, `dmr_role_module`, `t_login_modules`, `view_module_master`.
+- No DML/transactional changes; SELECT/read-only procedure.
