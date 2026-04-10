@@ -1,6 +1,4 @@
 
-# Stored Procedure Optimization: `[dbo].[s_cms_default_search_preference]`
-
 ---
 
 ### Summary of Issues Found
