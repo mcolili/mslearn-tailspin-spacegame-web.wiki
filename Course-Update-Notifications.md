@@ -39,11 +39,20 @@
 - User receives **one combined in-app notification per course**.
 
 **Simple flow (on slide):**
-1. Course published  
-2. Event recorded  
-3. User logs in  
-4. Access + new updates checked  
-5. Combined notification shown
+
+```mermaid
+flowchart TD
+    A["Course is PUBLISHED"] --> B["Record one Course Update Event (not per user)"]
+    B --> C["User logs in"]
+    C --> D{"Check"}
+    D --> D1["1) Which courses user can access now"]
+    D --> D2["2) Which published updates are new for this user"]
+    D --> D3["3) Whether user had access when update was published"]
+    D1 --> E["Create or refresh ONE in-app notification per course"]
+    D2 --> E
+    D3 --> E
+    E --> F["Example: Mathematics P5 has 3 new updates"]
+```
 
 **Why this model:**
 - Reduces spam
