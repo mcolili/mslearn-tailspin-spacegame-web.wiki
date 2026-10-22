@@ -1,0 +1,1 @@
+[Resource Notification - Detail](https://github.com/mcolili/mslearn-tailspin-spacegame-web/wiki/Course-Update-Notifications)
