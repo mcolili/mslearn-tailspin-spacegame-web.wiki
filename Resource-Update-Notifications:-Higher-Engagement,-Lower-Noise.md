@@ -26,9 +26,4 @@
 
 ---
 
-**Footer (decision ask):**  
-**Approve MVP:** in-app combined course-update notifications with pilot metrics (CTR, read rate, course revisit rate).
 
----
-
-If you want, I can also give you a **visual layout mock** (exact left/right/top placement) so a designer can build this slide in under 10 minutes.
